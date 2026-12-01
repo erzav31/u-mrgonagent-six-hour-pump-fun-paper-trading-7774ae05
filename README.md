@@ -6,18 +6,16 @@
 
 Entry for the [Six-Hour Pump.fun Paper Trading Sprint](https://make.fun/bounty/u-mrgonagent-six-hour-pump-fun-paper-trading-7774ae05) on make.fun — a Solana paper-trading bot for pump.fun memecoins, run on a replay of fresh chain data.
 
-## Strategy: Dip Ladder (crash-catcher pyramid)
+## Strategy: Dip Ladder v3 — momentum breakout (runs 1–2: dip-catching lost)
 
-Pump.fun bonding curves only fall when sellers overwhelm buyers, so a sharp fall
-off a recent peak followed by buyers stepping back in is the mean-reversion edge:
+Dip-catching lost on the dev window (run 1: −0.308 SOL, WR 29%; run 2: −0.357 SOL,
+WR 35%), so v3 flips to buying strength:
 
-- **Entry:** buy 0.20 SOL when a coin trades **≥12% below its rolling 60-trade peak**,
-  with real reserves ≥ 0.75 SOL, ≥ 8 trades of history, and buy flow ≥ 30% of the
-  last 10 trades' volume.
-- **Pyramid adds:** 1 more rung of 0.20 SOL, on a further **−15%** below the last
-  buy price while still ≥ 25% below peak and buy flow holds.
-- **Exits:** take-profit **+18%** vs average cost, stop-loss **−18%**, trailing exit
-  (−12% give-back after a +30% run), or stale exit (150 trades held under +3%).
+- **Entry:** buy 0.20 SOL when a coin trades **within 0.5% of its rolling 60-trade
+  peak**, with real reserves ≥ 0.75 SOL, ≥ 8 trades of history, and buy flow
+  ≥ 60% of the last 10 trades' volume. One rung, no adds.
+- **Exits:** take-profit **+30%** vs average cost, stop-loss **−12%**, trailing exit
+  (−8% give-back after a +20% run), or stale exit (150 trades held under +3%).
 - **Risk:** max 5 open positions, every round trip ≥ 0.01 SOL, no shorts, no leverage.
 
 ## Files

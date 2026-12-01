@@ -1,15 +1,13 @@
 // Dip Ladder — Six-Hour Pump.fun Paper Trading Sprint
 // Vina Erza (@vina-erza) — original strategy, written from scratch for this bounty.
 //
-// Idea (crash-catcher pyramid): pump.fun bonding curves only fall when sellers
-// overwhelm buyers, so a sharp fall off a recent peak followed by buyers stepping
-// back in is the mean-reversion edge. The bot buys the dip in up to 2 rungs
-// (0.20 SOL first, 0.20 SOL per add on a further -15%), and exits on
-// +18% take-profit, -18% stop-loss, a 12% give-back after a +30% run, or
-// staleness (150 trades without recovery). Only coins with real organic
-// liquidity (>= 0.75 SOL real reserves) and a genuine peak (>= 8 trades) qualify.
-// v2 (run-1 lesson): 4 rungs averaged down into a dying coin (-0.205 SOL on one
-// mint); the 20% dip + trough-bounce filters starved entries to 9 mints.
+// Idea (v3 momentum breakout): runs 1-2 proved dip-catching loses on this window
+// (WR 29-35%, losers kept falling). Flip: buy STRENGTH — a coin at/near its
+// rolling 60-trade high with buyers >= 60% of recent flow — one 0.20 SOL rung,
+// no adds. Exits: +30% take-profit, -12% stop-loss (cut losers fast, let
+// winners run), trailing exit (-8% give-back after +20%), or stale exit
+// (150 trades held under +3%). Only coins with real organic liquidity
+// (>= 0.75 SOL real reserves) and a genuine peak (>= 8 trades) qualify.
 //
 // Wire: a compact agent-fun/replay/v2 shim written here (no vendor copy).
 // Reads hello / batch / done JSON lines on stdin, answers one reply per batch.
@@ -29,14 +27,14 @@ const CLIENT_ID_RE = /^[A-Za-z0-9-][A-Za-z0-9_-]{0,63}$/;
 // ---- strategy knobs (all in lamports / bps, tuned for the dev window) ----
 const FIRST_BUY = 200_000_000n; // 0.20 SOL first rung
 const ADD_BUY = 200_000_000n; // 0.20 SOL per pyramid add
-const MAX_RUNGS = 2; // 1 entry + 1 add (averaging down into a dying coin was the run-1 killer)
-const DIP_BPS = 1200; // entry: price >= 12% below rolling 60-trade peak
+const MAX_RUNGS = 1; // v3: no pyramid adds — averaging down lost money in runs 1-2
+const DIP_BPS = 1200; // (v3 unused for entry: momentum buys at the high, not the dip)
 const ADD_DIP_BPS = 1500; // add: price >= 15% below last buy price
 const ADD_PEAK_BPS = 2500; // add: still >= 25% below peak
-const TP_BPS = 1800; // take profit: +18% vs average cost
-const SL_BPS = 1800; // stop loss: -18% vs average cost
-const TRAIL_PEAK_BPS = 3000; // trailing arm: +30% vs average cost
-const TRAIL_GIVEBACK_BPS = 1200; // trailing exit: -12% off post-entry peak
+const TP_BPS = 3000; // take profit: +30% vs average cost
+const SL_BPS = 1200; // stop loss: -12% vs average cost (cut losers fast)
+const TRAIL_PEAK_BPS = 2000; // trailing arm: +20% vs average cost
+const TRAIL_GIVEBACK_BPS = 800; // trailing exit: -8% off post-entry peak
 const STALE_TRADES = 150; // stale exit: 150 trades held, under +3%
 const MIN_REAL_SOL = 750_000_000n; // >= 0.75 SOL real reserves
 const MIN_TRADES = 8; // need a real peak before trusting a dip
@@ -383,7 +381,7 @@ class Bot {
       if (c.realQuote < MIN_REAL_SOL) continue;
       const held = this.positions.has(mint) && t.tokens > 0n;
       const totalFlow = t.buySol + t.sellSol;
-      const buyShareOk = totalFlow > 0n && t.buySol * 10n >= totalFlow * 3n; // buys >= 30% of flow
+      const buyShareOk = totalFlow > 0n && t.buySol * 5n >= totalFlow * 3n; // buys >= 60% of flow
       if (held) {
         // pyramid add
         if (t.rungs >= MAX_RUNGS) continue;
@@ -401,13 +399,14 @@ class Bot {
         this.pendingBuyMints.add(mint);
         free -= amount + tx;
       } else {
-        // fresh entry: dip off rolling peak + buyers returning + bounce off trough
+        // fresh entry (v3 momentum): at/near the rolling 60-trade high with
+        // buyers dominating flow — ride strength, do not catch the falling knife
         if (slots <= 0) continue;
         if (this.pendingBuyMints.has(mint)) continue;
         if (seen.has(mint)) continue;
         seen.add(mint);
         if (t.peak === 0n) continue;
-        if (p > (t.peak * BigInt(10000 - DIP_BPS)) / 10000n) continue; // need >= 20% off peak
+        if (p < (t.peak * 9950n) / 10000n) continue; // need within 0.5% of peak
         if (!buyShareOk) continue;
         // (v2: trough-bounce filter dropped — it starved entries in run 1)
         const cap = this.maxBuy(mint);
