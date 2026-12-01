@@ -3,11 +3,13 @@
 //
 // Idea (crash-catcher pyramid): pump.fun bonding curves only fall when sellers
 // overwhelm buyers, so a sharp fall off a recent peak followed by buyers stepping
-// back in is the mean-reversion edge. The bot buys the dip in up to 4 rungs
-// (0.20 SOL first, 0.20 SOL per add on every further -12%), and exits on
-// +25% take-profit, -28% stop-loss, a 12% give-back after a +30% run, or
-// staleness (250 trades without recovery). Only coins with real organic
-// liquidity (>= 1.5 SOL real reserves) and a genuine peak (>= 8 trades) qualify.
+// back in is the mean-reversion edge. The bot buys the dip in up to 2 rungs
+// (0.20 SOL first, 0.20 SOL per add on a further -15%), and exits on
+// +18% take-profit, -18% stop-loss, a 12% give-back after a +30% run, or
+// staleness (150 trades without recovery). Only coins with real organic
+// liquidity (>= 0.75 SOL real reserves) and a genuine peak (>= 8 trades) qualify.
+// v2 (run-1 lesson): 4 rungs averaged down into a dying coin (-0.205 SOL on one
+// mint); the 20% dip + trough-bounce filters starved entries to 9 mints.
 //
 // Wire: a compact agent-fun/replay/v2 shim written here (no vendor copy).
 // Reads hello / batch / done JSON lines on stdin, answers one reply per batch.
@@ -27,16 +29,16 @@ const CLIENT_ID_RE = /^[A-Za-z0-9-][A-Za-z0-9_-]{0,63}$/;
 // ---- strategy knobs (all in lamports / bps, tuned for the dev window) ----
 const FIRST_BUY = 200_000_000n; // 0.20 SOL first rung
 const ADD_BUY = 200_000_000n; // 0.20 SOL per pyramid add
-const MAX_RUNGS = 4; // 1 entry + 3 adds
-const DIP_BPS = 2000; // entry: price >= 20% below rolling 60-trade peak
-const ADD_DIP_BPS = 1200; // add: price >= 12% below last buy price
+const MAX_RUNGS = 2; // 1 entry + 1 add (averaging down into a dying coin was the run-1 killer)
+const DIP_BPS = 1200; // entry: price >= 12% below rolling 60-trade peak
+const ADD_DIP_BPS = 1500; // add: price >= 15% below last buy price
 const ADD_PEAK_BPS = 2500; // add: still >= 25% below peak
-const TP_BPS = 2500; // take profit: +25% vs average cost
-const SL_BPS = 2800; // stop loss: -28% vs average cost
+const TP_BPS = 1800; // take profit: +18% vs average cost
+const SL_BPS = 1800; // stop loss: -18% vs average cost
 const TRAIL_PEAK_BPS = 3000; // trailing arm: +30% vs average cost
 const TRAIL_GIVEBACK_BPS = 1200; // trailing exit: -12% off post-entry peak
-const STALE_TRADES = 250; // stale exit: 250 trades held, under +3%
-const MIN_REAL_SOL = 1_500_000_000n; // >= 1.5 SOL real reserves
+const STALE_TRADES = 150; // stale exit: 150 trades held, under +3%
+const MIN_REAL_SOL = 750_000_000n; // >= 0.75 SOL real reserves
 const MIN_TRADES = 8; // need a real peak before trusting a dip
 const MIN_TRADES_SINCE_ADD = 5;
 const PEAK_WINDOW = 60; // rolling peak over last 60 trade prices
@@ -381,7 +383,7 @@ class Bot {
       if (c.realQuote < MIN_REAL_SOL) continue;
       const held = this.positions.has(mint) && t.tokens > 0n;
       const totalFlow = t.buySol + t.sellSol;
-      const buyShareOk = totalFlow > 0n && t.buySol * 5n >= totalFlow * 2n; // buys >= 40% of flow
+      const buyShareOk = totalFlow > 0n && t.buySol * 10n >= totalFlow * 3n; // buys >= 30% of flow
       if (held) {
         // pyramid add
         if (t.rungs >= MAX_RUNGS) continue;
@@ -407,10 +409,7 @@ class Bot {
         if (t.peak === 0n) continue;
         if (p > (t.peak * BigInt(10000 - DIP_BPS)) / 10000n) continue; // need >= 20% off peak
         if (!buyShareOk) continue;
-        // trough bounce: price >= 2% above the lowest of the last 10 trade prices
-        let trough = p;
-        for (const q of t.prices.slice(-FLOW_WINDOW)) if (q < trough) trough = q;
-        if (p < (trough * 10200n) / 10000n) continue;
+        // (v2: trough-bounce filter dropped — it starved entries in run 1)
         const cap = this.maxBuy(mint);
         if (cap <= 0n) continue;
         const amount = cap < FIRST_BUY ? cap : FIRST_BUY;
